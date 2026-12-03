@@ -68,6 +68,17 @@ CREATE POLICY "Admins can manage quiz questions"
   USING (EXISTS (SELECT 1 FROM public.admin_users WHERE user_id = auth.uid()))
   WITH CHECK (EXISTS (SELECT 1 FROM public.admin_users WHERE user_id = auth.uid()));
 
+-- Allow visitors to read only published & available questions
+CREATE POLICY "Public reads published available questions"
+  ON public.quiz_questions_admin
+  FOR SELECT
+  TO anon, authenticated
+  USING (status = 'published' AND is_available = true);
+
+-- Note: Once your `submit-quiz` Edge Function is deployed with Turnstile,
+-- drop the direct anonymous INSERT policy so Turnstile cannot be bypassed:
+-- DROP POLICY IF EXISTS "Public can submit quiz responses" ON public.quiz_submissions;
+
 -- 4. Admin Audit Logs
 CREATE TABLE IF NOT EXISTS public.admin_audit_logs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

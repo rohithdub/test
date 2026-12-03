@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Lock } from 'lucide-react'
-import { supabase } from '../../lib/supabase'
+import { isSupabaseConfigured, supabase } from '../../lib/supabase'
 
 interface AdminLoginProps {
   onSuccess: () => void
@@ -20,6 +20,11 @@ export function AdminLogin({ onSuccess }: AdminLoginProps) {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
     if (loading) return
+
+    if (!isSupabaseConfigured) {
+      setError('Backend authentication is not configured for this environment.')
+      return
+    }
 
     const now = Date.now()
     if (lockedUntil && now < lockedUntil) {

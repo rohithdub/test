@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { QUIZ_QUESTIONS, type QuizQuestion } from '../data/quizQuestions'
-import { supabase } from '../lib/supabase'
+import { isSupabaseConfigured, supabase } from '../lib/supabase'
 
 const STORAGE_KEY = 'rohith-quiz-session-v1'
 const SUBMISSION_KEY = 'rohith-quiz-submission-v1'
@@ -28,8 +28,9 @@ function loadSavedSession(): SavedQuizSession {
   }
 }
 
-export function useQuiz(questions: readonly QuizQuestion[] = QUIZ_QUESTIONS) {
+export function useQuiz(initialQuestions: readonly QuizQuestion[] = QUIZ_QUESTIONS) {
   const initialSession = useMemo(() => loadSavedSession(), [])
+  const [questions, setQuestions] = useState<readonly QuizQuestion[]>(initialQuestions)
   const [currentIndex, setCurrentIndex] = useState(0)
   const [answers, setAnswers] = useState<Record<number, number>>(initialSession.answers)
   const [openEndedResponse, setOpenEndedResponse] = useState(
@@ -38,6 +39,50 @@ export function useQuiz(questions: readonly QuizQuestion[] = QUIZ_QUESTIONS) {
   const [isSubmitted, setIsSubmitted] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submissionError, setSubmissionError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return
+    let active = true
+
+    const loadPublishedQuestions = async () => {
+      const { data, error } = await supabase
+        .from('quiz_questions_admin')
+        .select('id, sort_order, type, question, options')
+        .eq('status', 'published')
+        .eq('is_available', true)
+        .order('sort_order', { ascending: true })
+
+      if (!active || error || !data || data.length === 0) return
+
+      const mapped: QuizQuestion[] = data.map((row, idx) => {
+        if (row.type === 'open-ended') {
+          return {
+            id: idx + 1,
+            type: 'open-ended',
+            question: row.question as string,
+            prompts: [
+              'What do you like most about him?',
+              'What do you think makes him different?',
+              'What is one thing you think he could improve?',
+            ],
+          }
+        }
+        return {
+          id: idx + 1,
+          type: 'multiple-choice',
+          question: row.question as string,
+          options: Array.isArray(row.options) ? (row.options as string[]) : [],
+        }
+      })
+
+      setQuestions(mapped)
+    }
+
+    void loadPublishedQuestions()
+    return () => {
+      active = false
+    }
+  }, [])
 
   useEffect(() => {
     try {
@@ -102,14 +147,35 @@ export function useQuiz(questions: readonly QuizQuestion[] = QUIZ_QUESTIONS) {
         // Ignore storage errors
       }
 
-      const { error } = await supabase.from('quiz_submissions').insert({
-        visitor_name: visitorName.trim(),
-        answers,
-        open_ended_response: openEndedResponse.trim(),
-        is_completed: true,
-      })
+      const submissionEndpoint = import.meta.env.VITE_SUBMISSION_ENDPOINT as string | undefined
+      let saveFailed = false
 
-      if (error) {
+      if (submissionEndpoint) {
+        try {
+          const res = await fetch(submissionEndpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              visitorName: visitorName.trim(),
+              answers,
+              openEndedResponse: openEndedResponse.trim(),
+            }),
+          })
+          if (!res.ok) saveFailed = true
+        } catch {
+          saveFailed = true
+        }
+      } else {
+        const { error } = await supabase.from('quiz_submissions').insert({
+          visitor_name: visitorName.trim(),
+          answers,
+          open_ended_response: openEndedResponse.trim(),
+          is_completed: true,
+        })
+        if (error) saveFailed = true
+      }
+
+      if (saveFailed) {
         setSubmissionError(
           'We could not save your response right now. Please check your connection and try again.'
         )
