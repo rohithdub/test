@@ -79,6 +79,20 @@ CREATE POLICY "Public reads published available questions"
 -- drop the direct anonymous INSERT policy so Turnstile cannot be bypassed:
 -- DROP POLICY IF EXISTS "Public can submit quiz responses" ON public.quiz_submissions;
 
+-- 5. Least-privilege table grants
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+
+GRANT INSERT ON TABLE public.quiz_submissions TO anon, authenticated;
+GRANT SELECT, UPDATE ON TABLE public.quiz_submissions TO authenticated;
+GRANT ALL ON TABLE public.quiz_submissions TO service_role;
+
+GRANT SELECT ON TABLE public.quiz_questions_admin TO anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.quiz_questions_admin TO authenticated;
+GRANT ALL ON TABLE public.quiz_questions_admin TO service_role;
+
+GRANT SELECT, INSERT ON TABLE public.admin_audit_logs TO authenticated;
+GRANT ALL ON TABLE public.admin_audit_logs TO service_role;
+
 -- 4. Admin Audit Logs
 CREATE TABLE IF NOT EXISTS public.admin_audit_logs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
